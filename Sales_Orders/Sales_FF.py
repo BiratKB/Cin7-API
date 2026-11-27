@@ -83,10 +83,10 @@ def calculate_total_excl(so):
         rate = to_float(so.get('taxRate'))
         if rate > 1:          # handle 20 vs 0.20
             rate = rate / 100
-        return round(total / (1 + rate), 2) if rate else round(total, 2)
+        return round(total / (1 + rate), 4) if rate else round(total, 4)
 
     if tax_status == 'exempt':
-        return round(total, 2)
+        return round(total, 4)
 
     # 'Excl': prices are entered ex-tax, so rebuild the total from its parts
     return round(
