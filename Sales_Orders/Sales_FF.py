@@ -16,7 +16,8 @@ logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(
 #API config
 BASE_URL = 'https://api.cin7.com/api/v1/SalesOrders'
 FIELDS = 'id, reference, customerOrderNo, salesReference, invoiceDate, estimatedDeliveryDate, company, firstName,' \
-'lastName, projectName, source, currencyCode, currencyRate, lineItems, discountTotal, completedDate, invoiceNumber, taxStatus, totalExcl, total'
+'lastName, projectName, source, currencyCode, currencyRate, lineItems, discountTotal, completedDate, invoiceNumber, taxStatus, taxRate, ' \
+'productTotal, freightTotal, surcharge, total'
 ROWS_PER_PAGE = 250
 
 #Set user credentials
@@ -66,7 +67,37 @@ def parse_date(date_string):
         #Catch and log other exceptions
         logging.error(f"Unexpected error parsing date: {date_string}. Error: {e}")
         return None
-    
+
+def to_float(value, default=0.0):
+    try:
+        return float(value) if value not in (None, '') else default
+    except (TypeError, ValueError):
+        return default
+
+def calculate_total_excl(so):
+    total = to_float(so.get('total'))
+    tax_status = (so.get('taxStatus') or '').strip().lower()
+
+    if tax_status == 'incl':
+        # Prices include tax: take the tax back out of the total
+        rate = to_float(so.get('taxRate'))
+        if rate > 1:          # handle 20 vs 0.20
+            rate = rate / 100
+        return round(total / (1 + rate), 2) if rate else round(total, 2)
+
+    if tax_status == 'exempt':
+        return round(total, 2)
+
+    # 'Excl': prices are entered ex-tax, so rebuild the total from its parts
+    return round(
+        to_float(so.get('productTotal'))
+        + to_float(so.get('freightTotal'))
+        + to_float(so.get('surcharge'))
+        - to_float(so.get('discountTotal')),
+        2,
+    )
+
+
 #Calculate date-time range
 def calculate_date_range():
     today = datetime.datetime.now(pytz.utc)
@@ -96,6 +127,7 @@ def process_sales_orders(sales_orders, user_name):
     invoice_date = parse_date(sales_orders.get('invoiceDate'))
     estimated_delivery_date = parse_date(sales_orders.get('estimatedDeliveryDate'))
     discount_total = sales_orders.get('discountTotal', 0)
+    total_excl = calculate_total_excl(sales_orders)
 
      # Create a dictionary to map full names to abbreviations
     user_abbreviations = {
@@ -142,7 +174,7 @@ def process_sales_orders(sales_orders, user_name):
             'discountTotal': adjusted_discount_total,            
             'invoiceDate': invoice_date.strftime('%d/%m/%Y') if invoice_date else '',
             'taxStatus': sales_orders.get('taxStatus'),
-            'totalExcl': sales_orders.get('totalExcl'),
+            'totalExcl': total_excl,
             'totalIncl': sales_orders.get('total')
 
         })
@@ -187,8 +219,8 @@ def main():
     start_date, end_date = calculate_date_range()
     
     fieldnames = ['sourceUser','reference', 'invoiceNumber','customerOrderNo','estimatedDeliveryDate','company', 'firstName', 'lastName', 'projectName', 
-                  'channel', 'currencyCode','lineItemcode', 'lineItemName','lineItemQty','lineItemoption3', 'lineItemUnitPrice', 'lineItemDiscount', 'discountTotal','invoiceDate'
-                  ]
+                  'channel', 'currencyCode','lineItemcode', 'lineItemName','lineItemQty','lineItemoption3', 'lineItemUnitPrice', 'lineItemDiscount', 'discountTotal','invoiceDate',
+                  'taxStatus', 'totalExcl', 'totalIncl']
     
     file_name = f"Sales_Orders_Fridays_{start_date.strftime('%Y%m%d')}_{end_date.strftime('%Y%m%d')}.xlsx"
 
